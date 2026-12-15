@@ -1,0 +1,120 @@
+# caddy-extras 项目规则
+
+适用于本仓库。用中文沟通和维护使用说明，保留命令、模块 ID、配置键及 HTTP 头原名。
+
+## 模块与配置
+
+- 仓库是可由 `xcaddy` 加载的 Caddy v2 插件集。根包 `extras` 在 `extras.go` 中匿名导入各插件包。每个插件独立维护注册、配置解析、运行逻辑和测试。
+- Go 模块路径、最低 Go 版本和 Caddy 依赖版本以 `go.mod` 为准。核对目标版本的源码和实际行为后再决定扩展方式，优先复用 Caddy 原生机制。
+- 保持现有 Caddyfile 和 JSON 配置兼容。新增或改变指令时，在本文件同步说明默认值、作用域、最小配置和限制。`README.md` 只保留项目简介、最小示例和详细说明入口。讨论中的语法草案不作为已实现接口。
+- 只修改当前任务涉及的模块。并行开发时先检查 `git status`，编辑共享的 `extras.go`、`README.md`、`go.mod` 前重读当前内容，保留其他会话及用户的修改，包括未跟踪文件。
+
+## HTTP 行为
+
+- `error_pages` 区分后续处理器写出的响应与 Caddy 返回的错误。保留原状态码和配置指定的路由范围，验证 API、未命中响应和正常流式传输不受影响。页面资源在 `errorpages/assets/` 独立维护，更改后重新构建。
+- `real_ip` 区分连接对端和从请求头解析的客户端地址。保留原始对端用于审计，按可信来源选择请求头。只有显式 `trust_all` 才能跳过来源校验。网段更新失败不得自动扩大信任范围。
+- 修改真实 IP 逻辑时，分别验证原生 `client_ip`、占位符、访问日志和反代实际发送的头。说明多级代理、IPv4/IPv6、无效值和未匹配来源的处理方式。
+
+## 本地验证
+
+- Go 改动先运行 `gofmt`，再运行 `go test ./...` 和 `go vet ./...`。涉及共享状态、后台刷新或并发请求时追加 `go test -race ./...`。
+- 改动模块注册、配置或运行行为时，按下文「本地构建」的本地替换方式构建，确认使用当前工作区源码。用 `list-modules` 检查模块，用 `adapt --validate` 验证配置及实际处理顺序。
+- HTTP 行为用临时回环实例和模拟上游验证，显式绑定 `127.0.0.1` 并关闭临时实例的管理接口。使用独立临时目录和端口，结束后停止本次启动的进程。云 API 测试默认用虚构数据和本地模拟服务。
+- 汇报实际改动路径、执行过的验证、结果与未验证项。区分本地检查和远程 CI，远程结果应对应具体提交及运行记录。
+
+## 数据与发布
+
+- 示例、测试、日志和构建产物不得包含真实凭据、私有域名或生产配置。不要提交本地二进制文件。使用云账号和访问生产环境须有对应授权。
+- Go 模块路径仅用于标识模块。远程仓库、远程绑定和 CI 状态分别核实。创建仓库、配置远程、提交、推送、触发远程工作流、发布和部署均按用户明确授权的范围执行。
+
+## 本地构建
+
+在仓库根目录执行。需要 Go 1.26+ 和 `xcaddy`，本地验证使用 Caddy v2.11.7、xcaddy v0.4.7。
+
+```sh
+go test ./...
+mkdir -p bin
+xcaddy build v2.11.7 --with "github.com/tossp/caddy-extras@v0.0.0=$PWD" --output ./bin/caddy
+./bin/caddy list-modules | grep -Fx http.handlers.error_pages
+```
+
+`v0.0.0` 是本地占位版本，`=$PWD` 指向当前源码。更改 `errorpages/assets/` 下的 HTML、CSS 或 JS 后需重新构建。
+
+## error_pages 配置
+
+### 最小示例
+
+```caddyfile
+{
+    admin off
+}
+
+http://:8080 {
+    bind 127.0.0.1
+    error_pages
+    error 504
+}
+```
+
+保存为 `Caddyfile`，用 `./bin/caddy adapt --validate --config Caddyfile` 检查。在独立测试环境运行 `./bin/caddy run --config Caddyfile` 后，浏览器访问 `http://127.0.0.1:8080/`，或用 `curl -i -H 'Accept: text/html' http://127.0.0.1:8080/` 检查 504 网关超时页。
+
+单行指令等效于以下配置块。
+
+```caddyfile
+error_pages {
+    theme enter-data
+    codes 418 444 502 504
+}
+```
+
+默认显示「樱桃数据 / Enter Data」和「实时威胁检测 | 智能安全防护」。418 访问被拒绝、444 访问被拦截提供返回上页，502 网关错误、504 网关超时提供重新加载。444 需要实际收到 HTTP 状态码，直接断开连接无法显示页面。
+
+### 只替换指定代理的响应
+
+**迁移已有站点时，建议保留原有代理匹配范围。** 在需要替换响应的 `handle` 内加入 `source response`，在站点的 `handle_errors` 内统一处理 Caddy 错误。以下示例中，第二个代理自行返回的 502 会原样送给客户端，两个代理连接失败产生的 502 都可显示错误页。
+
+```caddyfile
+http://:8080 {
+    bind 127.0.0.1
+    handle /selected/* {
+        error_pages {
+            source response
+        }
+        reverse_proxy 127.0.0.1:9001
+    }
+    handle {
+        reverse_proxy 127.0.0.1:9002
+    }
+    handle_errors {
+        error_pages
+    }
+}
+```
+
+| `source` | 作用范围 |
+| --- | --- |
+| `response` | 后续处理器写出的响应，包括 `reverse_proxy` 和 `respond`。可用 `error_pages @matcher` 进一步限定请求。 |
+| `caddy` | 后续处理器返回的 `caddyhttp.HandlerError`，或 `handle_errors` 中的原始错误。 |
+| `both`（默认） | 普通路由中同时处理两类，在 `handle_errors` 内只处理原始错误。 |
+
+站点级简写会包住后续所有匹配路由。普通路由直接处理的错误不会再进入 `handle_errors`，也不会触发服务器对该返回错误的日志处理。需要原生错误链时使用上面的分开写法。`route` 内按书写顺序执行，应把 `error_pages` 放在目标处理器前。
+
+### 自定义
+
+```caddyfile
+error_pages {
+    theme midnight
+    accent "#72beff"
+    brand "示例站点" "Example"
+    subtitle "服务状态"
+    codes 418 444 502 503 504
+    page 503 "服务维护中" "请稍后再试。" reload
+    page 418 "访问受限" "请联系管理员。" back
+}
+```
+
+- `theme` 可选浅色 `enter-data` 或深色 `midnight`。`accent` 用引号包住六位十六进制颜色。
+- `page` 依次指定状态码、标题、说明、动作（`back` 或 `reload`）。自定义文案按纯文本转义。`codes` 可选 400–599，内置四个状态以外的每个码都需要对应 `page`。
+- 页面仅用于明确接受 `text/html` 且 HTML 权重高于 JSON 的 GET 或 HEAD 请求。仅 `*/*`、JSON 请求、XHR、带非 `navigate` 的 `Sec-Fetch-Mode` 会跳过。HEAD 不发送正文。
+- 仅替换无 `Content-Disposition` 且类型为 HTML、纯文本或未声明的目标响应。JSON、其他状态和正常流量直接透传。命中的原正文边读边丢弃，等处理器结束后发送预渲染页面。未正确声明类型的 API 建议通过请求匹配器排除。
+- 页面使用内联样式和脚本，保留已有的 CSP。严格 CSP 可能限制样式和按钮脚本，脚本不可用时链接分别指向首页和当前页。

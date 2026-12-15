@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="{{.Theme}}"{{if .Accent}} style="--accent:{{.Accent}}"{{end}}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{{.Code}} · {{.Title}} | {{.Brand}}</title>
+  <style>{{template "page.css"}}</style>
+</head>
+<body>
+  <header>
+    <svg class="mark" viewBox="0 0 48 48" aria-hidden="true">
+      <path d="M12 33Q25 24 28 6Q27 20 35 30" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="3.4"/>
+      <path d="M26 9Q22 -3 6 4Q12 16 26 9M30 11Q31 1 45 4Q41 14 30 11"/>
+      <circle cx="12" cy="34" r="11"/><circle cx="36" cy="32" r="10"/>
+      <path d="M6 34Q6 30 10 29M31 32Q31 29 34 28" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round"/>
+    </svg>
+    <div><strong>{{.Brand}}</strong><small>{{.English}}</small></div>
+  </header>
+  <main>
+    <div class="art">
+      <svg viewBox="0 0 480 360" aria-hidden="true">
+        <circle cx="240" cy="180" r="170" stroke-dasharray="2 6"/>
+        <circle cx="240" cy="180" r="143"/>
+        <ellipse cx="240" cy="180" rx="242" ry="90" transform="rotate(-25 240 180)"/>
+        <path d="M88 63h16m-8-8v16M376 298h16m-8-8v16M424 89h10m-5-5v10"/>
+        <g class="nodes"><circle cx="302" cy="51" r="6"/><circle cx="70" cy="302" r="8"/><circle cx="405" cy="222" r="4"/></g>
+      </svg>
+      <span>{{.Code}}</span>
+    </div>
+    <section>
+      <div class="label" aria-hidden="true">HTTP ERROR</div>
+      <h1>{{.Title}}</h1>
+      <p>{{.Message}}</p>
+      {{if eq .Action "back"}}
+      <a href="/" id="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>返回上页</a>
+      {{else}}
+      <a href="" id="reload"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-.9 6M20 4v6h-6"/></svg>重新加载</a>
+      {{end}}
+    </section>
+  </main>
+  <footer>{{.Subtitle}}</footer>
+  <script>{{template "page.js"}}</script>
+</body>
+</html>

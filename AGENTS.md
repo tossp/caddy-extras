@@ -33,13 +33,13 @@
 
 ```sh
 go test ./...
-mkdir -p bin
-xcaddy build v2.11.7 --with "github.com/tossp/caddy-extras@v0.0.0=$PWD" --output ./bin/caddy
-./bin/caddy list-modules | grep -Fx http.handlers.error_pages
-./bin/caddy list-modules | grep -Fx http.handlers.real_ip
+mkdir -p dist
+xcaddy build v2.11.7 --with "github.com/tossp/caddy-extras@v0.0.0=$PWD" --output ./dist/caddy
+./dist/caddy list-modules | grep -Fx http.handlers.error_pages
+./dist/caddy list-modules | grep -Fx http.handlers.real_ip
 ```
 
-`v0.0.0` 是本地占位版本，`=$PWD` 指向当前源码。更改 `errorpages/assets/` 下的 HTML、CSS 或 JS 后需重新构建。
+本地构建产物统一放在仓库根目录的 `dist/`，该目录已由 Git 忽略。`v0.0.0` 是本地占位版本，`=$PWD` 指向当前源码。更改 `errorpages/assets/` 下的 HTML、CSS 或 JS 后需重新构建。
 
 ## site_defaults 配置
 
@@ -219,7 +219,7 @@ http://:8080 {
 }
 ```
 
-保存为 `Caddyfile`，用 `./bin/caddy adapt --validate --config Caddyfile` 检查。在独立测试环境运行 `./bin/caddy run --config Caddyfile` 后，浏览器访问 `http://127.0.0.1:8080/`，或用 `curl -i -H 'Accept: text/html' http://127.0.0.1:8080/` 检查 504 网关超时页。
+保存为 `Caddyfile`，用 `./dist/caddy adapt --validate --config Caddyfile` 检查。在独立测试环境运行 `./dist/caddy run --config Caddyfile` 后，浏览器访问 `http://127.0.0.1:8080/`，或用 `curl -i -H 'Accept: text/html' http://127.0.0.1:8080/` 检查 504 网关超时页。
 
 单行指令等效于以下配置块。
 

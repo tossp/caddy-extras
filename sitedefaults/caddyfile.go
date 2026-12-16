@@ -26,6 +26,7 @@ func parseCaddyfile(h httpcaddyfile.Helper) (caddyhttp.MiddlewareHandler, error)
 	if h.NextArg() {
 		return nil, h.ArgErr()
 	}
+	server, poweredBy := "Microsoft-IIS/5.0; PHP/5.0.1", "TossP.com"
 	values := http.Header{}
 	values.Set("X-Frame-Options", "SAMEORIGIN")
 	values.Set("X-Content-Type-Options", "nosniff")
@@ -39,7 +40,16 @@ func parseCaddyfile(h httpcaddyfile.Helper) (caddyhttp.MiddlewareHandler, error)
 		}
 		seen[key] = true
 		switch key {
+		case "server":
+			if !h.AllArgs(&server) || server == "" {
+				return nil, h.ArgErr()
+			}
+		case "powered_by":
+			if !h.AllArgs(&poweredBy) || poweredBy == "" {
+				return nil, h.ArgErr()
+			}
 		case "hide_server", "overwrite":
+			// Accept legacy overwrite without overriding upstream security policies.
 			if h.NextArg() {
 				return nil, h.ArgErr()
 			}
@@ -56,17 +66,18 @@ func parseCaddyfile(h httpcaddyfile.Helper) (caddyhttp.MiddlewareHandler, error)
 		}
 	}
 
-	var security caddyhttp.Route
 	if seen["hide_server"] {
-		security.HandlersRaw = append(security.HandlersRaw, responseHeaders(&headers.HeaderOps{Delete: []string{"Server", "X-Powered-By"}}, nil))
+		if seen["server"] || seen["powered_by"] {
+			return nil, h.Err("hide_server conflicts with server and powered_by")
+		}
+		server, poweredBy = "off", "off"
 	}
+	var security caddyhttp.Route
+	security.HandlersRaw = append(security.HandlersRaw, identityHeaders(server, poweredBy))
 	// Each missing header needs its own matcher. A shared matcher would skip
 	// all defaults whenever an upstream provided even one of the fields.
 	for _, name := range slices.Sorted(maps.Keys(values)) {
-		var require *caddyhttp.ResponseMatcher
-		if !seen["overwrite"] {
-			require = &caddyhttp.ResponseMatcher{Headers: http.Header{name: nil}}
-		}
+		require := &caddyhttp.ResponseMatcher{Headers: http.Header{name: nil}}
 		ops := &headers.HeaderOps{Set: http.Header{name: values[name]}}
 		security.HandlersRaw = append(security.HandlersRaw, responseHeaders(ops, require))
 	}
@@ -75,6 +86,18 @@ func parseCaddyfile(h httpcaddyfile.Helper) (caddyhttp.MiddlewareHandler, error)
 		routes = append(routes, *cache)
 	}
 	return &caddyhttp.Subroute{Routes: routes}, nil
+}
+
+func identityHeaders(server, poweredBy string) json.RawMessage {
+	ops := &headers.HeaderOps{Set: make(http.Header)}
+	for _, field := range []struct{ name, value string }{{"Server", server}, {"X-Powered-By", poweredBy}} {
+		if field.value == "off" {
+			ops.Delete = append(ops.Delete, field.name)
+		} else {
+			ops.Set.Set(field.name, field.value)
+		}
+	}
+	return responseHeaders(ops, nil)
 }
 
 func securityHeader(h httpcaddyfile.Helper, key string, values http.Header) error {

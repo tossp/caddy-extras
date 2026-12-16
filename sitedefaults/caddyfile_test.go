@@ -11,6 +11,27 @@ import (
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 )
 
+func TestIdentityHeaders(t *testing.T) {
+	upstream := http.Header{"Server": {"original", "extra"}, "X-Powered-By": {"app", "extra"}}
+	for _, tc := range []struct{ options, server, poweredBy string }{
+		{"", "Microsoft-IIS/5.0; PHP/5.0.1", "TossP.com"},
+		{"server edge\npowered_by off", "edge", ""},
+		{"server off\npowered_by app2", "", "app2"},
+		{"hide_server", "", ""},
+	} {
+		for _, original := range []http.Header{nil, upstream} {
+			r := httptest.NewRequest("GET", "/", nil)
+			got := serve(t, "site_defaults {\n"+tc.options+"\n}", r, 200, original)
+			for name, want := range map[string]string{"Server": tc.server, "X-Powered-By": tc.poweredBy} {
+				values := got.Values(name)
+				if got.Get(name) != want || len(values) > 1 || (want == "" && len(values) != 0) {
+					t.Errorf("%q with upstream %v: %s = %q, want %q", tc.options, original, name, values, want)
+				}
+			}
+		}
+	}
+}
+
 func TestSecurityDefaults(t *testing.T) {
 	upstream := http.Header{"X-Frame-Options": {"DENY"}, "Server": {"example"}}
 	r := httptest.NewRequest("GET", "/asset.js", nil)
@@ -26,7 +47,7 @@ func TestSecurityDefaults(t *testing.T) {
 		referrer off
 		csp "default-src 'self'"
 	}`, r, 200, upstream)
-	if got.Get("X-Frame-Options") != "SAMEORIGIN" || got.Get("Server") != "" || got.Get("Referrer-Policy") != "" ||
+	if got.Get("X-Frame-Options") != "DENY" || got.Get("Server") != "" || got.Get("Referrer-Policy") != "" ||
 		got.Get("Strict-Transport-Security") != "max-age=15552000" || got.Get("Content-Security-Policy") != "default-src 'self'" {
 		t.Fatal(got)
 	}

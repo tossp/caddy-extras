@@ -43,7 +43,7 @@ xcaddy build v2.11.7 --with "github.com/tossp/caddy-extras@v0.0.0=$PWD" --output
 
 ## site_defaults 配置
 
-最小写法为站点内的 `site_defaults`。可带请求匹配器，默认排在 `header` 前面，在响应写出时逐项补齐 `X-Frame-Options: SAMEORIGIN`、`X-Content-Type-Options: nosniff` 和 `Referrer-Policy: origin`。适配结果使用原生 `subroute` 和 `headers` 模块。
+最小写法为站点内的 `site_defaults`。可带请求匹配器。在响应写出时逐项补齐 `X-Frame-Options: SAMEORIGIN`、`X-Content-Type-Options: nosniff` 和 `Referrer-Policy: origin`。适配结果使用原生 `subroute` 和 `headers` 模块。
 
 ```caddyfile
 http://:8084 {
@@ -66,6 +66,8 @@ http://:8084 {
 }
 ```
 
+- 普通站点默认先执行 `real_ip`，再执行 `site_defaults`，随后才是 `tracing` 等原生指令。响应写出顺序相反，`site_defaults` 在 `header_down` 和延迟执行的 `header` 之后处理。匹配器求值早于 `map`、`vars` 和路径改写，依赖这些结果时请用 `route` 显式排序。
+- `route` 内按书写顺序执行。要让 `site_defaults` 最后处理响应头，请把它写在需要包住的处理器前面。全局 `order`、外层中间件和更早注册的第三方指令可能改变最终结果。
 - 响应写出时强制覆盖 `Server` 和 `X-Powered-By`，默认值如上，省略 `server` 和 `powered_by` 也会生效。可分别指定自定义值或用 `off` 删除对应头。`hide_server` 等同于两项均设为 `off`，不能与这两项混用。
 - 安全头只在缺失时逐项补充。旧配置中的 `overwrite` 仍可解析，但不再覆盖上游安全头，可移除该行。
 - `frame` 可取 `SAMEORIGIN`、`DENY` 或 `off`。`referrer` 传策略值或 `off`。`nosniff off` 关闭 MIME 类型保护头的补齐。这些安全头设为 `off` 时保留上游值。

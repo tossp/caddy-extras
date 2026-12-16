@@ -18,7 +18,8 @@ import (
 
 func init() {
 	httpcaddyfile.RegisterHandlerDirective("site_defaults", parseCaddyfile)
-	httpcaddyfile.RegisterDirectiveOrder("site_defaults", httpcaddyfile.Before, "header")
+	// Enter before the first standard directive so deferred headers run last on the way out.
+	httpcaddyfile.RegisterDirectiveOrder("site_defaults", httpcaddyfile.Before, "tracing")
 }
 
 func parseCaddyfile(h httpcaddyfile.Helper) (caddyhttp.MiddlewareHandler, error) {

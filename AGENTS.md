@@ -36,9 +36,114 @@ go test ./...
 mkdir -p bin
 xcaddy build v2.11.7 --with "github.com/tossp/caddy-extras@v0.0.0=$PWD" --output ./bin/caddy
 ./bin/caddy list-modules | grep -Fx http.handlers.error_pages
+./bin/caddy list-modules | grep -Fx http.handlers.real_ip
 ```
 
 `v0.0.0` 是本地占位版本，`=$PWD` 指向当前源码。更改 `errorpages/assets/` 下的 HTML、CSS 或 JS 后需重新构建。
+
+## real_ip 配置
+
+`http.handlers.real_ip` 在 HTTP 请求进入后续处理器前，按连接对端选取一条规则，写入 `{real_ip}` 和 Caddy 的 `{client_ip}`。保留 `RemoteAddr` 和 `{remote_host}` 供审计。仅适用于能解析出 IP 的 HTTP 连接，Unix 套接字不参与解析。
+
+### 本机最小示例
+
+```caddyfile
+{
+    admin off
+}
+http://:8081 {
+    bind 127.0.0.1
+    real_ip {
+        custom {
+            headers X-Real-IP X-Forwarded-For
+            trusted_proxies 127.0.0.1
+        }
+    }
+    respond "client={client_ip} real={real_ip} peer={remote_host}"
+}
+```
+
+执行 `curl -H 'X-Real-IP: 203.0.113.7' http://127.0.0.1:8081/`，应得到 `client=203.0.113.7 real=203.0.113.7 peer=127.0.0.1`。此例信任本机所有能连接此端口的进程，实际使用时应替换为受控代理的回源 IP 或 CIDR。
+
+### 混用 CDN 和自定义代理
+
+下列站点内指令无需云账号。示例中的文档网段须替换为真实回源网段。`cloudflare` 单行写法启用官方公开网段的自动更新。
+
+```caddyfile
+real_ip {
+    custom {
+        headers X-Client-IP X-Forwarded-For
+        trusted_proxies 192.0.2.10 2001:db8:1::/48
+    }
+    edgeone {
+        trusted_proxies 198.51.100.0/24
+    }
+    esa {
+        trusted_proxies 203.0.113.0/24
+    }
+    cloudflare
+}
+```
+
+| 来源 | 默认请求头 | 自动网段来源 | 默认刷新间隔 |
+| --- | --- | --- | --- |
+| `cloudflare` | `CF-Connecting-IP` | [公开 IP 列表](https://api.cloudflare.com/client/v4/ips)，无需认证 | `24h` |
+| `edgeone` | `EO-Connecting-IP` | [DescribeOriginACL](https://cloud.tencent.com/document/api/1552/120408) 的 `CurrentOriginACL.EntireAddresses` | `72h` |
+| `esa` | `ali-real-client-ip` | [GetOriginProtection](https://help.aliyun.com/zh/edge-security-acceleration/esa/api-esa-2024-09-10-getoriginprotection) 的 `CurrentIPWhitelist` | `24h` |
+| `custom` | 必填 `headers` | 仅手动配置 | 无 |
+
+- 预设也可以用 `headers` 覆盖默认头。ESA 需先在[托管转换](https://help.aliyun.com/zh/edge-security-acceleration/esa/user-guide/managed-conversion)开启添加真实客户端 IP 标头。所有候选头都必须由代理覆盖、清理或按约定追加。透传攻击者可控的备用头会导致 IP 伪造。
+- 按声明顺序匹配第一条可信来源，重叠范围应把更具体的放在前面。只在该来源内按 `headers` 从左到右尝试，未匹配或全部无效则使用连接对端。不要把不同供应商的头合并为一个通用列表。
+- 同名多行头及逗号分隔的地址链从右向左读取，跳过**本条规则**的可信代理，取首个非可信地址。支持 IPv4、IPv6、`IP:端口` 和 `[IPv6]:端口`。遇到格式错误的中间跳或全是代理时，该头无结果。多层代理须把整条链上的受信任代理列入同一个 `trusted_proxies`。不解析 `Forwarded: for=…`，也不猜测请求头。
+- 每条来源只选 `trusted_proxies`、`trust_all`、自动网段之一。禁止 `/0`。`trust_all` 必须位于最后一条来源中，仅取最右侧地址。**任何能直连该站点的请求方都能伪造这个头。** 仅在防火墙、私网等已确保所有请求来自受控代理时使用。例如在 `edgeone` 块中把 `trusted_proxies …` 一行改成 `trust_all`，并把该块移至最后。
+
+### 按站点自动更新
+
+```caddyfile
+real_ip {
+    edgeone {
+        zone_id zone-example
+        refresh 72h
+    }
+    esa {
+        site_id 123456789
+        refresh 24h
+    }
+}
+```
+
+两家均需站点已开通源站防护，免费版不支持。只给运行 Caddy 的进程注入所需的只读凭据。EdgeOne 使用 `TENCENTCLOUD_SECRET_ID` 和 `TENCENTCLOUD_SECRET_KEY`，ESA 使用 `ALIBABA_CLOUD_ACCESS_KEY_ID` 和 `ALIBABA_CLOUD_ACCESS_KEY_SECRET`，固定访问杭州公网端点。相同厂商的站点共享该进程的凭据。密钥不写进 Caddyfile 或 JSON。未配置 `zone_id` 或 `site_id` 时，两者都可用手动网段或显式 `trust_all`，不会读取账号。
+
+`refresh` 仅适用于自动模式，最短 `1m`。加载配置时检查凭据，后台立即拉取并定时刷新，`adapt --validate` 也会运行模块初始化。只用 `adapt` 可离线查看 JSON。只信任当前生效清单，不合并下一版，不代为确认或修改云端配置。失败后每分钟重试，保留上次成功清单至其获取后的两个刷新周期，明确停用时立即失效。清单仅驻留内存，启动、重载后首次成功前或清单失效时，检查到这条规则时直接回退对端，不继续尝试后面的规则。需独立生效的静态来源放在自动来源之前。
+
+### 访问控制、日志和反代
+
+```caddyfile
+http://:8082 {
+    bind 127.0.0.1
+    log
+    real_ip {
+        custom {
+            headers X-Forwarded-For
+            trusted_proxies 127.0.0.1
+        }
+    }
+    @allowed client_ip 203.0.113.0/24
+    handle @allowed {
+        reverse_proxy 127.0.0.1:9001 {
+            header_up X-Real-IP {real_ip}
+            header_up X-Forwarded-For {client_ip}
+        }
+    }
+    handle {
+        respond 403
+    }
+}
+```
+
+- 在 Caddy v2.11.7 中，普通站点内 `real_ip` 排在 `tracing` 前。`route` 内按书写顺序执行。已求值的匹配器、外层路由和 TLS 阶段不受影响，需按客户端地址控制访问时把 `client_ip` 匹配放在解析之后。避免把代理对端网段加入客户端白名单，以免回退时误放行。
+- 后续 `client_ip` 匹配器、`{client_ip}`、读取 `caddyhttp.ClientIPVarKey` 的中间件及默认访问日志 `request.client_ip` 使用解析结果。`remote_ip` 匹配器、`request.remote_ip` 和直接读取 `RemoteAddr` 的模块仍看到对端。读取原始请求头的模块仍需自己处理信任边界。
+- 模块不改写入站头和 Caddy 的 `trusted_proxy`。默认反代仍按连接对端和 Caddy 自身的代理信任设置生成 `X-Forwarded-For`。上例显式覆盖两个出站头，上游应仅信任来自 Caddy 的这些头。避免叠加冲突的全局 `trusted_proxies` 或 `client_ip_headers` 设置。
 
 ## error_pages 配置
 

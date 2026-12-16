@@ -41,6 +41,34 @@ xcaddy build v2.11.7 --with "github.com/tossp/caddy-extras@v0.0.0=$PWD" --output
 
 `v0.0.0` 是本地占位版本，`=$PWD` 指向当前源码。更改 `errorpages/assets/` 下的 HTML、CSS 或 JS 后需重新构建。
 
+## proxy 配置
+
+最小写法为站点内的 `proxy 127.0.0.1:9001`。可带请求匹配器及多个上游地址。此指令在 Caddyfile 适配时展开为原生 `reverse_proxy`，按默认顺序排在它之前。`list-modules` 中没有独立的 `proxy` 模块。所有简写默认关闭。
+
+```caddyfile
+http://:8083 {
+    bind 127.0.0.1
+    proxy /app/* 127.0.0.1:9001 {
+        real_ip
+        forwarded_for
+        host app.example.com
+        proto https
+        strip X-Client-IP X-CDN-*
+        streaming
+        error_pages
+    }
+    handle_errors {
+        error_pages
+    }
+}
+```
+
+- 块内 `real_ip` 将 `{client_ip}` 写入上游 `X-Real-IP`。它不解析请求头，可信来源请在站点级 `real_ip` 中配置。`forwarded_for` 用同一个值覆盖 `X-Forwarded-For`，会丢弃原代理链。
+- `host` 同时设置 `Host` 和 `X-Forwarded-Host`，`proto` 设置 `X-Forwarded-Proto`（`http` 或 `https`）。两者均不改变回源协议或 TLS 证书验证。回源使用原生 `https://`、`h2c://` 或 `transport` 配置。
+- `strip` 按原生请求头删除规则清理发往上游的头，可重复。以上请求头简写不能与 `header_up` 混用，需要单独指定两个 Host 时直接用原生写法。
+- `streaming` 等同于 `flush_interval -1`，立即刷新，也会改变客户端断开后的取消行为。`error_pages` 只在此代理前加 `source response` 的默认错误页。自定义主题或状态码请在外层直接使用 `error_pages`。
+- 其他子指令由原生反代解析。仅用 `to` 或 `dynamic` 指定上游时直接使用 `reverse_proxy`。
+
 ## real_ip 配置
 
 `http.handlers.real_ip` 在 HTTP 请求进入后续处理器前，按连接对端选取一条规则，写入 `{real_ip}` 和 Caddy 的 `{client_ip}`。保留 `RemoteAddr` 和 `{remote_host}` 供审计。仅适用于能解析出 IP 的 HTTP 连接，Unix 套接字不参与解析。

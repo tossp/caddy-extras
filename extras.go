@@ -3,5 +3,6 @@ package extras
 
 import (
 	_ "github.com/tossp/caddy-extras/errorpages"
+	_ "github.com/tossp/caddy-extras/proxy"
 	_ "github.com/tossp/caddy-extras/realip"
 )

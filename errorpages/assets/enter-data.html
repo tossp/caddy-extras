@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="{{.Theme}}" data-code="{{.Code}}"{{if .Accent}} style="--accent:{{.Accent}}"{{end}}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{{.Code}} 错误 - {{.Title}} - {{if eq .Brand "樱桃数据"}}喔嚯~{{else}}{{.Brand}}{{end}}</title>
+  {{if eq .Brand "樱桃数据"}}<link rel="icon" href="data:image/x-icon;base64,{{.Icon}}">{{end}}
+  <style>{{template "enter-data.css"}}</style>
+</head>
+<body>
+  <div class="matrix-bg" id="matrixBg" aria-hidden="true"></div>
+  <main class="container">
+    <header class="error-header">
+      <div class="error-code" id="errorCode">{{.Code}} 错误</div>
+      <h1 id="errorTitle">{{.Title}}</h1>
+      <div class="desc" id="errorDesc">{{.Message}}</div>
+    </header>
+    <div class="action-panel">
+      <a class="retry-btn primary" id="{{.Action}}" href="{{if eq .Action "back"}}/{{end}}">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          {{if eq .Action "back"}}
+          <path d="M5 10h9a5 5 0 0 1 0 10h-2M11 4l-6 6 6 6"/>
+          {{else}}
+          <path d="M4 10a8 8 0 0 1 14-3l2 3m0-5v5h-5M20 14a8 8 0 0 1-14 3l-2-3m0 5v-5h5"/>
+          {{end}}
+        </svg> {{if eq .Action "back"}}返回上页{{else}}重新加载{{end}}
+      </a>
+    </div>
+    <footer class="footer">
+      <div class="footer-main">安全防护由<strong title="{{.English}}">{{.Brand}}</strong>提供</div>
+      <div class="footer-sub">{{.Subtitle}}</div>
+    </footer>
+  </main>
+  <script>{{template "page.js"}}</script>
+</body>
+</html>

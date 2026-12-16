@@ -3,6 +3,7 @@ package errorpages
 import (
 	"bytes"
 	"embed"
+	"encoding/base64"
 	"fmt"
 	"html/template"
 	"regexp"
@@ -21,14 +22,19 @@ type Page struct {
 }
 
 var defaults = map[int]Page{
-	418: {"访问被拒绝", "内置 WAF 检测到可疑行为。", "back"},
-	444: {"访问被拦截", "本次访问触发了社区情报安全防护规则。如有误报，请联系网站管理员。", "back"},
-	502: {"网关错误", "服务器暂时不可用，请稍后重试。", "reload"},
-	504: {"网关超时", "服务器响应超时，请稍后重试。", "reload"},
+	418: {"访问被拒绝", "您的请求已被内置WAF安全防护拦截。\n检测到可疑行为，访问被阻止。", "back"},
+	444: {"访问被拦截", "您的请求已被社区情报规则安全防护拦截。\n如果您认为这是误报，请联系网站管理员。", "back"},
+	502: {"网关错误", "上游服务器失效，请稍后重试。\n我们正在努力解决这个问题。", "reload"},
+	504: {"网关超时", "上游服务器响应超时，请稍后重试。\n我们正在努力解决这个问题。", "reload"},
 }
 
-//go:embed assets/page.*
+//go:embed assets/*.html assets/*.css assets/*.js
 var assets embed.FS
+
+//go:embed assets/error.ico
+var favicon []byte
+
+var iconBase64 = base64.StdEncoding.EncodeToString(favicon)
 
 var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
@@ -54,6 +60,9 @@ func (h *Handler) Provision(caddy.Context) error {
 	}
 	if h.Subtitle == "" {
 		h.Subtitle = "实时威胁检测 | 智能安全防护"
+		if h.Theme == "enter-data" && h.Brand == "樱桃数据" {
+			h.Subtitle = "晨云防护引擎 | " + h.Subtitle
+		}
 	}
 	if h.Codes == nil {
 		h.Codes = []int{418, 444, 502, 504}
@@ -61,7 +70,7 @@ func (h *Handler) Provision(caddy.Context) error {
 	if len(h.Codes) == 0 {
 		return fmt.Errorf("codes must not be empty")
 	}
-	t, err := template.ParseFS(assets, "assets/page.*")
+	t, err := template.ParseFS(assets, "assets/"+h.Theme+".*", "assets/page.js")
 	if err != nil {
 		return err
 	}
@@ -78,11 +87,12 @@ func (h *Handler) Provision(caddy.Context) error {
 			return fmt.Errorf("code %d requires a page with title, message and back or reload", code)
 		}
 		var buf bytes.Buffer
-		err := t.ExecuteTemplate(&buf, "page.html", struct {
+		err := t.ExecuteTemplate(&buf, h.Theme+".html", struct {
 			*Handler
 			Page
 			Code int
-		}{h, page, code})
+			Icon string
+		}{h, page, code, iconBase64})
 		if err != nil {
 			return err
 		}

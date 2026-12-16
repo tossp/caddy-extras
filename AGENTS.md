@@ -41,6 +41,36 @@ xcaddy build v2.11.7 --with "github.com/tossp/caddy-extras@v0.0.0=$PWD" --output
 
 `v0.0.0` 是本地占位版本，`=$PWD` 指向当前源码。更改 `errorpages/assets/` 下的 HTML、CSS 或 JS 后需重新构建。
 
+## site_defaults 配置
+
+最小写法为站点内的 `site_defaults`。可带请求匹配器，默认排在 `header` 前面，在响应写出时逐项补齐 `X-Frame-Options: SAMEORIGIN`、`X-Content-Type-Options: nosniff` 和 `Referrer-Policy: origin`。适配结果使用原生 `subroute` 和 `headers` 模块。
+
+```caddyfile
+http://:8084 {
+    bind 127.0.0.1
+    site_defaults {
+        hide_server
+        frame SAMEORIGIN
+        referrer origin
+        static_cache {
+            paths *.css *.js *.woff2
+            exclude /private/* /api/*
+            max_age 7d
+            stale_while_revalidate 60d
+            stale_if_error 1d
+        }
+    }
+    encode zstd gzip
+    proxy 127.0.0.1:9001
+}
+```
+
+- `frame` 可取 `SAMEORIGIN`、`DENY` 或 `off`。`referrer` 传策略值或 `off`。`nosniff off` 关闭 MIME 类型保护头的补齐。`off` 保留上游值。`hide_server` 删除 `Server` 和 `X-Powered-By`，默认不删除。
+- HTTPS 站点可用 `hsts 180d` 设置 `Strict-Transport-Security` 的 `max-age`。`csp` 和 `csp_report_only` 接受带引号的策略字符串。三者默认关闭。`overwrite` 强制覆盖已启用的安全头，不影响缓存规则。启用 CSP 前确认页面脚本和样式可用。
+- 公共缓存默认关闭。单行 `static_cache` 匹配 `ico css js gif webp avif jpg jpeg png svg woff woff2` 扩展名，三个时长默认如上，均可使用非负整秒时长。`paths` 替换默认列表，`exclude` 排除指定路径，两者使用 Caddy 的 `path` 语法。
+- 仅对不带 `Cookie`、`Authorization` 的 GET 或 HEAD 请求，在 200 响应没有 `Cache-Control` 和 `Set-Cookie` 时补充 `Cache-Control: public, …`。仅在明确可公开的资源上启用，避免个性化接口、带签名 URL 或回退到 HTML 的路径。该选项只设置响应头，不在本机存储内容。
+- 压缩仍用原生 `encode`。有 Brotli 编码模块时可按需使用 `encode br zstd gzip`。普通路由中的规则不自动应用于独立的 `handle_errors` 错误链。
+
 ## proxy 配置
 
 最小写法为站点内的 `proxy 127.0.0.1:9001`。可带请求匹配器及多个上游地址。此指令在 Caddyfile 适配时展开为原生 `reverse_proxy`，按默认顺序排在它之前。`list-modules` 中没有独立的 `proxy` 模块。所有简写默认关闭。

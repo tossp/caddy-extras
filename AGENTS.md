@@ -51,6 +51,7 @@ http://:8084 {
     site_defaults {
         server "Microsoft-IIS/5.0; PHP/5.0.1"
         powered_by "TossP.com"
+        via "1.1 Tsnet"
         frame SAMEORIGIN
         referrer origin
         static_cache {
@@ -68,7 +69,8 @@ http://:8084 {
 
 - 普通站点默认先执行 `real_ip`，再执行 `site_defaults`，随后才是 `tracing` 等原生指令。响应写出顺序相反，`site_defaults` 在 `header_down` 和延迟执行的 `header` 之后处理。匹配器求值早于 `map`、`vars` 和路径改写，依赖这些结果时请用 `route` 显式排序。
 - `route` 内按书写顺序执行。要让 `site_defaults` 最后处理响应头，请把它写在需要包住的处理器前面。全局 `order`、外层中间件和更早注册的第三方指令可能改变最终结果。
-- 响应写出时强制覆盖 `Server` 和 `X-Powered-By`，默认值如上，省略 `server` 和 `powered_by` 也会生效。可分别指定自定义值或用 `off` 删除对应头。`hide_server` 等同于两项均设为 `off`，不能与这两项混用。
+- 响应写出时强制覆盖 `Server`、`X-Powered-By` 和 `Via`，默认值如上，省略三项也会生效。可分别指定自定义值或用 `off` 删除对应头。`hide_server` 等同于三项均设为 `off`，不能与 `server`、`powered_by`、`via` 混用。
+- `via` 会替换整条响应代理链，包括上游已有的值和 Caddy 自动追加的值。没有 `Via` 时同样写入。发往上游的请求头不受影响，需删除时在 `proxy` 内使用 `strip Via`。
 - 安全头只在缺失时逐项补充。旧配置中的 `overwrite` 仍可解析，但不再覆盖上游安全头，可移除该行。
 - `frame` 可取 `SAMEORIGIN`、`DENY` 或 `off`。`referrer` 传策略值或 `off`。`nosniff off` 关闭 MIME 类型保护头的补齐。这些安全头设为 `off` 时保留上游值。
 - HTTPS 站点可用 `hsts 180d` 设置 `Strict-Transport-Security` 的 `max-age`。`csp` 和 `csp_report_only` 接受带引号的策略字符串。三者默认关闭。启用 CSP 前确认页面脚本和样式可用。

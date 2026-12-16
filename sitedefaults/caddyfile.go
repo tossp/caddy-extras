@@ -27,7 +27,7 @@ func parseCaddyfile(h httpcaddyfile.Helper) (caddyhttp.MiddlewareHandler, error)
 	if h.NextArg() {
 		return nil, h.ArgErr()
 	}
-	server, poweredBy := "Microsoft-IIS/5.0; PHP/5.0.1", "TossP.com"
+	server, poweredBy, via := "Microsoft-IIS/5.0; PHP/5.0.1", "TossP.com", "1.1 Tsnet"
 	values := http.Header{}
 	values.Set("X-Frame-Options", "SAMEORIGIN")
 	values.Set("X-Content-Type-Options", "nosniff")
@@ -49,6 +49,10 @@ func parseCaddyfile(h httpcaddyfile.Helper) (caddyhttp.MiddlewareHandler, error)
 			if !h.AllArgs(&poweredBy) || poweredBy == "" {
 				return nil, h.ArgErr()
 			}
+		case "via":
+			if !h.AllArgs(&via) || via == "" {
+				return nil, h.ArgErr()
+			}
 		case "hide_server", "overwrite":
 			// Accept legacy overwrite without overriding upstream security policies.
 			if h.NextArg() {
@@ -68,13 +72,13 @@ func parseCaddyfile(h httpcaddyfile.Helper) (caddyhttp.MiddlewareHandler, error)
 	}
 
 	if seen["hide_server"] {
-		if seen["server"] || seen["powered_by"] {
-			return nil, h.Err("hide_server conflicts with server and powered_by")
+		if seen["server"] || seen["powered_by"] || seen["via"] {
+			return nil, h.Err("hide_server conflicts with server, powered_by or via")
 		}
-		server, poweredBy = "off", "off"
+		server, poweredBy, via = "off", "off", "off"
 	}
 	var security caddyhttp.Route
-	security.HandlersRaw = append(security.HandlersRaw, identityHeaders(server, poweredBy))
+	security.HandlersRaw = append(security.HandlersRaw, identityHeaders(server, poweredBy, via))
 	// Each missing header needs its own matcher. A shared matcher would skip
 	// all defaults whenever an upstream provided even one of the fields.
 	for _, name := range slices.Sorted(maps.Keys(values)) {
@@ -89,9 +93,13 @@ func parseCaddyfile(h httpcaddyfile.Helper) (caddyhttp.MiddlewareHandler, error)
 	return &caddyhttp.Subroute{Routes: routes}, nil
 }
 
-func identityHeaders(server, poweredBy string) json.RawMessage {
+func identityHeaders(server, poweredBy, via string) json.RawMessage {
 	ops := &headers.HeaderOps{Set: make(http.Header)}
-	for _, field := range []struct{ name, value string }{{"Server", server}, {"X-Powered-By", poweredBy}} {
+	for _, field := range []struct{ name, value string }{
+		{"Server", server},
+		{"X-Powered-By", poweredBy},
+		{"Via", via},
+	} {
 		if field.value == "off" {
 			ops.Delete = append(ops.Delete, field.name)
 		} else {

@@ -1,5 +1,7 @@
 # caddy-extras
 
+本项目自有代码采用 [MITNC-1.0（MIT + NO CLAUDE）](./LICENSE)，第三方材料保留各自许可。
+
 Caddy v2 插件集。`site_defaults` 统一安全响应头和可选的静态资源缓存策略。`proxy` 简化反代请求头、流式传输和错误页配置。`error_pages` 为浏览器请求显示内嵌错误页，保留原 HTTP 状态码。`real_ip` 按可信代理来源解析客户端 IP，支持 Cloudflare、腾讯云 EdgeOne、阿里云 ESA 和自定义请求头。
 
 在已加载插件的 Caddy 中，可用以下配置预览 504 错误页。
